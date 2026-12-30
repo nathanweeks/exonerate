@@ -12,13 +12,18 @@ CTARGETFILE="exonerate.comment.test.ctarget.fasta"
 CRLFFILE="exonerate.comment.test.crlf.fasta"
 NONLFILE="exonerate.comment.test.nonl.fasta"
 ONLYFILE="exonerate.comment.test.only.fasta"
+TAILFILE="exonerate.comment.test.tail.fasta"
+ONLYNONLFILE="exonerate.comment.test.onlynonl.fasta"
+MIDFILE="exonerate.comment.test.mid.fasta"
+MIDQUERYFILE="exonerate.comment.test.midquery.fasta"
 LISTFILE="exonerate.comment.test.list"
 OUTPUTFILE="exonerate.comment.test.out"
 EXPECTFILE="exonerate.comment.test.expect"
 
 clean_exit(){
     rm -f $QUERYFILE $TARGETFILE $CQUERYFILE $CTARGETFILE $CRLFFILE \
-          $NONLFILE $ONLYFILE $LISTFILE $OUTPUTFILE $EXPECTFILE
+          $NONLFILE $ONLYFILE $TAILFILE $ONLYNONLFILE $MIDFILE \
+          $MIDQUERYFILE $LISTFILE $OUTPUTFILE $EXPECTFILE
     exit $1
     }
 
@@ -111,6 +116,58 @@ then
 else
     echo "Unexpected result: list with file lacking trailing newline"
     cat $OUTPUTFILE
+    clean_exit 1
+fi
+
+# A file whose last line is a comment without a trailing newline, read
+# just before the next file (files are read smallest first): the comment
+# must end with its file, not swallow the next file's header line.
+printf '>short\nACGTACGTAC\n;comment' > $TAILFILE
+echo $TARGETFILE > $LISTFILE
+echo $TAILFILE >> $LISTFILE
+check $QUERYFILE $LISTFILE "list with file ending in comment lacking trailing newline"
+
+# The same with a file of nothing but such a comment: the next file's
+# first record must not be skipped.
+printf ';comment' > $ONLYNONLFILE
+echo $TARGETFILE > $LISTFILE
+echo $ONLYNONLFILE >> $LISTFILE
+check $QUERYFILE $LISTFILE "list with comments-only file lacking trailing newline"
+
+# Split into 3 chunks, $MIDFILE has its first chunk boundary on the '>'
+# inside the comment line within record a: the second chunk must start
+# at record b, not at that '>'.
+A1=TACGCCGGTACACTACGAGGCATAGGCCGCGGTCCTTACCAATGACCTTATGTGCAACTCTATC
+A2=ATTCCTCCCGGACGCCACCACCTTTGGCATACCGAGGTTGAGTGACAGGAAAGAGACCAAGCGT
+B=TACGATACTTGTCTTGTTACTGCTTACAACGACGTGACACCTAACTTAAAGGACTGCTCATCAATCTTAGTT
+printf '>a\n%s\n;xx>z\n%s\n>b\n%s\n' $A1 $A2 $B > $MIDFILE
+printf '>a\n%s%s\n>b\n%s\n' $A1 $A2 $B > $MIDQUERYFILE
+if [ `wc -c < $MIDFILE` -ne 215 ] \
+|| [ "`head -c 72 $MIDFILE | tail -c 1`" != '>' ]
+then
+    echo "Test set-up error: chunk boundary (byte 71 of 215) is not the '>'"
+    clean_exit 1
+fi
+: > $OUTPUTFILE
+for i in 1 2 3
+do
+    $EXONERATE --showalignment no --showvulgar no \
+               --ryo 'hit %qi %ti %tl\n' \
+               --targetchunkid $i --targetchunktotal 3 \
+               $MIDQUERYFILE $MIDFILE >> $OUTPUTFILE
+    if [ $? -ne 0 ]
+    then
+        echo "Problem running exonerate on chunk $i of $MIDFILE"
+        clean_exit 1
+    fi
+done
+if [ "`grep '^hit' $OUTPUTFILE | sort`" = "hit a a 128
+hit b b 72" ]
+then
+    echo "Comment test OK: chunk boundary on '>' inside a comment"
+else
+    echo "Unexpected result: chunk boundary on '>' inside a comment"
+    grep '^hit' $OUTPUTFILE
     clean_exit 1
 fi
 

@@ -227,10 +227,15 @@ void FastaDB_close(FastaDB *fdb){
     }
 
 void FastaDB_rewind(FastaDB *fdb){
-    register gint ch, prev = '\n';
+    register gint ch, prev = '\n', element_id;
     g_assert(fdb);
     CompoundFile_rewind(fdb->cf);
+    element_id = fdb->cf->curr_element_id;
     while((ch = CompoundFile_getc(fdb->cf)) != EOF){
+        if(fdb->cf->curr_element_id != element_id){ /* Started next file */
+            element_id = fdb->cf->curr_element_id;
+            prev = '\n';
+            }
         if((ch == '>') && (prev == '\n'))
             break;
         prev = ch;
@@ -361,10 +366,15 @@ FastaDB_Seq *FastaDB_Seq_revcomp(FastaDB_Seq *fdbs){
 /**/
 
 static gint FastaDB_skip_line(CompoundFile *cf){
-    register gint ch;
-    while((ch = CompoundFile_getc(cf)) != EOF)
+    register gint ch, element_id = cf->curr_element_id;
+    while((ch = CompoundFile_getc(cf)) != EOF){
+        if(cf->curr_element_id != element_id){ /* No newline at EOF */
+            CompoundFile_seek(cf, 0); /* Unread 1st char of next file */
+            return '\n';
+            }
         if(ch == '\n')
             break;
+        }
     return ch;
     }
 
