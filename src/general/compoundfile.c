@@ -236,6 +236,9 @@ gboolean CompoundFile_is_finished(CompoundFile *cf){
     g_assert(cf);
     if(!CompoundFile_buffer_is_empty(cf))
         return FALSE;
+    if(cf->stop_limit) /* Finished exactly when the stop limit is reached */
+        return (cf->curr_element_id == cf->stop_limit->element_id)
+            && (CompoundFile_ftell(cf) == cf->stop_limit->pos);
     if(cf->in_buffer_full
        == (sizeof(gchar)*COMPOUND_FILE_BUFFER_SIZE))
         return FALSE; /* At end of file */

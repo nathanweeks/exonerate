@@ -245,20 +245,32 @@ void FastaDB_rewind(FastaDB *fdb){
 
 CompoundFile_Pos FastaDB_find_next_start(FastaDB *fdb,
                                          CompoundFile_Pos pos){
-    register gint ch, prev = '\n';
-    g_assert(fdb->cf->element_list->len == 1);
-    if(pos > 0){ /* Only accept a '>' at the start of a line */
-        CompoundFile_seek(fdb->cf, pos-1);
+    register gint ch, prev = '\n', i, element_id;
+    register CompoundFile_Pos file_start = 0,
+                              length = CompoundFile_get_length(fdb->cf);
+    register CompoundFile_Location *cfl;
+    if(pos >= length) /* e.g. empty input: no record starts here */
+        return length-1;
+    cfl = CompoundFile_Location_from_pos(fdb->cf, /* pos is in whole input */
+                                         (pos > 0) ? (pos-1) : 0);
+    CompoundFile_Location_seek(cfl);
+    CompoundFile_Location_destroy(cfl);
+    if(pos > 0) /* Only accept a '>' at the start of a line */
         prev = CompoundFile_getc(fdb->cf);
-    } else {
-        CompoundFile_seek(fdb->cf, pos);
-        }
+    element_id = fdb->cf->curr_element_id;
     while((ch = CompoundFile_getc(fdb->cf)) != EOF){
+        if(fdb->cf->curr_element_id != element_id){ /* Started next file */
+            element_id = fdb->cf->curr_element_id;
+            prev = '\n';
+            }
         if((ch == '>') && (prev == '\n'))
             break;
         prev = ch;
         }
-    return CompoundFile_ftell(fdb->cf)-1;
+    for(i = 0; i < fdb->cf->curr_element_id; i++) /* Back to whole input */
+        file_start += ((CompoundFile_Element*)
+                       fdb->cf->element_list->pdata[i])->length;
+    return file_start + CompoundFile_ftell(fdb->cf) - 1;
     }
 
 gboolean FastaDB_file_is_fasta(gchar *path){
